@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ultimate Flash Sonic 2 - Fan Game</title>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111;overflow:hidden;touch-action:none;font-family:Arial}#game{width:100vw;height:100vh;display:flex;align-items:center;justify-content:center}canvas{max-width:100%;max-height:100%;object-fit:contain}#controls{position:fixed;bottom:18px;left:0;width:100%;display:flex;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:none}.group{display:flex;gap:12px;pointer-events:auto}.control{width:62px;height:62px;border-radius:50%;border:2px solid #fff9;background:#173b9cbb;color:white;font-size:24px;font-weight:bold;touch-action:none;user-select:none}#jump{background:#b52b2bbb}#down{background:#a15b13bb}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="controls">
+ <div class="group"><button class="control" id="left">◀</button><button class="control" id="right">▶</button></div>
+ <div class="group"><button class="control" id="down">↓</button><button class="control" id="jump">A</button></div>
+</div>
+<script>
+const W=640,H=360,WORLD=5000;
+class MainScene extends Phaser.Scene{
+ constructor(){super('main')}
+ preload(){this.load.spritesheet('sonic','sonic_sheet.png',{frameWidth:43,frameHeight:43});}
+ create(){
+  this.physics.world.setBounds(0,0,WORLD,H);this.cameras.main.setBounds(0,0,WORLD,H);this.cameras.main.setBackgroundColor('#65c9ff');
+  // Sprite sheet animasyonlari: Advance 3 kareleri
+  this.anims.create({key:'sonic-idle',frames:this.anims.generateFrameNumbers('sonic',{start:0,end:7}),frameRate:8,repeat:-1});
+  this.anims.create({key:'sonic-run',frames:this.anims.generateFrameNumbers('sonic',{start:72,end:95}),frameRate:18,repeat:-1});
+  this.anims.create({key:'sonic-spin',frames:this.anims.generateFrameNumbers('sonic',{start:144,end:150}),frameRate:18,repeat:-1});
+  for(let x=100;x<WORLD;x+=450){this.add.circle(x,65,19,0xffffff);this.add.circle(x+22,57,24,0xffffff);this.add.circle(x+46,65,18,0xffffff);}
+  this.ground=this.add.rectangle(WORLD/2,345,WORLD,40,0x24a52b);this.physics.add.existing(this.ground,true);
+  this.platforms=this.physics.add.staticGroup();
+  [[420,275,150,18],[760,235,140,18],[1100,275,150,18],[1480,230,160,18],[1850,270,140,18],[2200,220,160,18],[2650,270,160,18],[3050,230,150,18],[3500,270,160,18],[3950,225,150,18],[4350,270,160,18]].forEach(p=>{let r=this.add.rectangle(p[0],p[1],p[2],p[3],0x9b5b2b);this.physics.add.existing(r,true);this.platforms.add(r)});
+  // Gercek Sonic Advance 3 sprite'i
+  this.player=this.physics.add.sprite(100,280,'sonic',0);
+  this.player.setScale(1.35);this.player.setSize(23,29);this.player.setCollideWorldBounds(true);this.player.setMaxVelocity(650,900);this.player.setGravityY(900);this.player.play('sonic-idle');
+  this.physics.add.collider(this.player,this.ground);this.physics.add.collider(this.player,this.platforms);
+  this.rings=this.physics.add.staticGroup();for(let x=260;x<4700;x+=115){let y=260-(Math.floor(x/500)%2)*35;let ring=this.add.circle(x,y,9,0xffdf20).setStrokeStyle(3,0xffa500);this.physics.add.existing(ring,true);this.rings.add(ring)}
+  this.ringCount=0;this.physics.add.overlap(this.player,this.rings,(p,r)=>{if(!r.active)return;r.destroy();this.ringCount++;this.ringText.setText('RINGS: '+this.ringCount)});
+  this.spikesGroup=this.physics.add.staticGroup();[650,1320,2050,2900,3700,4500].forEach(x=>{let s=this.add.triangle(x,320,0,25,20,0,40,25,0xd92323);this.physics.add.existing(s,true);this.spikesGroup.add(s)});
+  this.physics.add.overlap(this.player,this.spikesGroup,()=>{if(!this.invulnerable)this.takeDamage()});
+  this.enemies=this.physics.add.group();[550,980,1580,2350,2800,3350,4100,4650].forEach((x,i)=>this.createMotobug(x,310,i%2===0?1:-1));
+  this.physics.add.collider(this.enemies,this.ground);this.physics.add.collider(this.enemies,this.platforms);this.physics.add.overlap(this.player,this.enemies,this.hitEnemy,null,this);
+  this.add.rectangle(4900,285,8,120,0xffffff);this.add.text(4860,210,'FINISH',{fontSize:'20px',color:'#ffffff'});this.finished=false;this.cameras.main.startFollow(this.player,true,0.08,0.08);
+  this.ringText=this.add.text(15,15,'RINGS: 0',{fontSize:'18px',color:'#fff',stroke:'#000',strokeThickness:4}).setScrollFactor(0);
+  this.speedText=this.add.text(15,40,'SPEED: 0',{fontSize:'16px',color:'#fff',stroke:'#000',strokeThickness:4}).setScrollFactor(0);
+  this.infoText=this.add.text(320,15,"MOTOBUG'LARI YEN!",{fontSize:'15px',color:'#fff',stroke:'#000',strokeThickness:4}).setOrigin(.5,0).setScrollFactor(0);
+  this.clearText=this.add.text(320,150,'STAGE CLEAR!',{fontSize:'38px',color:'#ffe600',stroke:'#000',strokeThickness:7}).setOrigin(.5).setScrollFactor(0).setVisible(false);
+  this.cursors=this.input.keyboard.createCursorKeys();this.keys=this.input.keyboard.addKeys('A,D,W,SPACE,S');
+  this.moveLeft=false;this.moveRight=false;this.moveDown=false;this.jumpPressed=false;this.jumpWasDown=false;this.jumpBuffer=0;this.coyoteTime=0;this.wasDown=false;this.spinCharge=0;this.spinDashUntil=0;this.facing=1;this.invulnerable=false;
+  this.setupButton('left','moveLeft');this.setupButton('right','moveRight');this.setupButton('down','moveDown');this.setupButton('jump','jumpPressed');
+ }
+ setupButton(id,prop){const b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);this[prop]=true});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,e=>{e.preventDefault();this[prop]=false}))}
+ createMotobug(x,y,direction){let bug=this.add.container(x,y);bug.add(this.add.ellipse(0,0,36,23,0xc52b25));bug.add(this.add.circle(-9,-7,7,0x252525));bug.add(this.add.circle(9,-7,7,0x252525));bug.add(this.add.circle(-7,-8,2,0xffffff));bug.add(this.add.circle(11,-8,2,0xffffff));bug.add(this.add.rectangle(0,10,29,5,0x333333));bug.add(this.add.circle(-12,11,5,0x222222));bug.add(this.add.circle(12,11,5,0x222222));this.physics.add.existing(bug);bug.body.setSize(34,24);bug.body.setGravityY(900);bug.body.setVelocityX(45*direction);bug.direction=direction;bug.isEnemy=true;this.enemies.add(bug)}
+ hitEnemy(player,enemy){if(!enemy.active||!enemy.isEnemy)return;const falling=player.body.velocity.y>50;const spinning=this.time.now<this.spinDashUntil||Math.abs(player.body.velocity.x)>260;if(falling||spinning){enemy.isEnemy=false;enemy.body.enable=false;this.tweens.add({targets:enemy,scale:0,angle:360,alpha:0,duration:250,onComplete:()=>enemy.destroy()});player.body.setVelocityY(-330);this.infoText.setText('MOTOBUG YENİLDİ!');this.time.delayedCall(900,()=>this.infoText.setText("MOTOBUG'LARI YEN!"))}else if(!this.invulnerable)this.takeDamage()}
+ takeDamage(){this.invulnerable=true;this.player.body.setVelocityX(-this.facing*260);this.player.body.setVelocityY(-300);this.player.setAlpha(.4);this.time.delayedCall(1100,()=>{this.invulnerable=false;this.player.setAlpha(1)})}
+ update(time,delta){if(this.finished)return;const body=this.player.body;const grounded=body.blocked.down||body.touching.down||body.onFloor();const left=this.moveLeft||this.cursors.left.isDown||this.keys.A.isDown;const right=this.moveRight||this.cursors.right.isDown||this.keys.D.isDown;const down=this.moveDown||this.cursors.down.isDown||this.keys.S.isDown;const jump=this.jumpPressed||this.cursors.up.isDown||this.keys.W.isDown||this.keys.SPACE.isDown;
+  if(jump&&!this.jumpWasDown)this.jumpBuffer=160;this.jumpWasDown=jump;this.jumpBuffer=Math.max(0,this.jumpBuffer-delta);if(grounded)this.coyoteTime=120;else this.coyoteTime=Math.max(0,this.coyoteTime-delta);
+  if(left){this.facing=-1;if(body.velocity.x>0)body.setVelocityX(body.velocity.x-25);else body.setVelocityX(Math.max(body.velocity.x-13,-330))}else if(right){this.facing=1;if(body.velocity.x<0)body.setVelocityX(body.velocity.x+25);else body.setVelocityX(Math.min(body.velocity.x+13,330))}else if(!down){body.setVelocityX(body.velocity.x*.94);if(Math.abs(body.velocity.x)<5)body.setVelocityX(0)}
+  if(this.jumpBuffer>0&&this.coyoteTime>0&&!down){body.setVelocityY(-480);this.jumpBuffer=0;this.coyoteTime=0}
+  if(down&&grounded){this.spinCharge=Math.min(this.spinCharge+delta*.8,350);body.setVelocityX(0)}
+  if(!down&&this.wasDown&&this.spinCharge>0){body.setVelocityX(this.facing*(500+this.spinCharge));this.spinDashUntil=time+650;this.spinCharge=0}this.wasDown=down;
+  if(time<this.spinDashUntil)body.setVelocityX(this.facing*520);
+  this.player.setFlipX(this.facing<0);
+  if(!grounded){this.player.setFrame(150)}else if(down&&this.spinCharge>0){this.player.play('sonic-spin',true)}else if(Math.abs(body.velocity.x)>45){this.player.play('sonic-run',true)}else{this.player.play('sonic-idle',true)}
+  this.enemies.children.iterate(enemy=>{if(!enemy||!enemy.active||!enemy.body)return;if(enemy.body.blocked.left||enemy.body.blocked.right){enemy.direction*=-1;enemy.body.setVelocityX(45*enemy.direction)}});
+  this.speedText.setText('SPEED: '+Math.round(Math.abs(body.velocity.x)));if(this.spinCharge>0)this.infoText.setText('SPIN DASH: '+Math.round(this.spinCharge/3.5)+'%');
+  if(this.player.x>4880){this.finished=true;this.clearText.setVisible(true);body.setVelocity(0,0)}if(this.player.y>450){this.player.setPosition(100,280);body.setVelocity(0,0)}
+ }
+}
+const config={type:Phaser.AUTO,parent:'game',width:W,height:H,physics:{default:'arcade',arcade:{debug:false}},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[MainScene]};new Phaser.Game(config);
+</script>
+</body>
+</html>
